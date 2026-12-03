@@ -1,6 +1,7 @@
 const { ethers } = require('ethers');
 const axios = require('axios');
 const walletManager = require('./wallet-manager');
+const { assertNetworkAllowed } = require('./network-policy');
 require('dotenv').config();
 
 // Initialize provider
@@ -648,6 +649,8 @@ async function startSendEthProcess(userId, session, params = {}, mode = 'custodi
 
 async function executeSendEth(userId, recipients, password = null, mode = 'custodial', activeAddress = null) {
   try {
+    // Fail closed before touching a custodial key or building a transaction.
+    await assertNetworkAllowed(provider, { operation: 'transaction signing' });
     console.log(`[Execute] Starting execution for user ${userId}, ${recipients.length} recipients`);
     const walletInfo = walletManager.getWallet(userId);
     if (!walletInfo) {
@@ -747,6 +750,10 @@ async function executeSendEth(userId, recipients, password = null, mode = 'custo
           txRequest.gasPrice = feeData.gasPrice;
         }
 
+        // Re-check immediately before broadcast: the configured RPC could have
+        // changed, or a provider could have switched networks between requests.
+        await assertNetworkAllowed(provider, { operation: 'transaction broadcast' });
+
         console.log(`[Execute] Sending transaction...`);
         const tx = await walletInstance.sendTransaction(txRequest);
         
@@ -798,7 +805,11 @@ async function executeSendEth(userId, recipients, password = null, mode = 'custo
     };
   } catch (error) {
     console.error("[Execute] Global executeSendEth error:", error);
-    return { success: false, message: `Execution error: ${error.message}` };
+    return {
+      success: false,
+      code: error.code || 'EXECUTION_ERROR',
+      message: `Execution error: ${error.message}`
+    };
   }
 }
 

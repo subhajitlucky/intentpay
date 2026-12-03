@@ -724,8 +724,24 @@ function saveSessions(sessions) {
   fs.writeFileSync(SESSIONS_FILE, JSON.stringify(sessions, null, 2), 'utf8');
 }
 
+// Describe the current custody/signing posture for health and audit output.
+// This intentionally does not claim quantum safety: Ethereum L1 verifies
+// secp256k1 ECDSA, and the signing key is held locally in encrypted storage.
+function describeCustody() {
+  return {
+    backend: 'local-encrypted-keystore',
+    signingAlgorithm: 'secp256k1-ecdsa',
+    quantumSafe: false,
+    encryptionAtRest: 'AES-256-GCM',
+    keyDerivation:
+      'PBKDF2-HMAC-SHA256 (100000 iterations) for new wallets; legacy wallets use the global key',
+    warning: 'secp256k1 ECDSA is not post-quantum. Mainnet custody is blocked by default; migrate to PQ-capable account abstraction or a PQ-capable chain.'
+  };
+}
+
 // Export functions
 module.exports = {
+  describeCustody,
   toWeiAmount,
   toTransferWei,
   formatEthAmount,

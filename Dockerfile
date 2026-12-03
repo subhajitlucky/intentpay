@@ -28,7 +28,7 @@ ENV NODE_ENV=production \
 WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
-COPY package.json server.js ai-agent.js wallet-manager.js ./
+COPY package.json server.js ai-agent.js wallet-manager.js network-policy.js ./
 COPY --from=client /app/frontend/dist ./frontend/dist
 
 # The JSON keystore lives here. Mount a volume on this path or every restart

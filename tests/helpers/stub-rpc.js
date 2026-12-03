@@ -1,7 +1,7 @@
 const http = require('http');
 
 // Minimal JSON-RPC stub: answers balance/chain calls and refuses everything else.
-function createStubRpc({ balance = '0x0' } = {}) {
+function createStubRpc({ balance = '0x0', chainId = '0xaa36a7' } = {}) {
   return http.createServer((req, res) => {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
@@ -15,8 +15,8 @@ function createStubRpc({ balance = '0x0' } = {}) {
 
       const answer = (single) => {
         if (single.method === 'eth_getBalance') return balance;
-        if (single.method === 'eth_chainId') return '0xaa36a7';
-        if (single.method === 'net_version') return '11155111';
+        if (single.method === 'eth_chainId') return chainId;
+        if (single.method === 'net_version') return String(parseInt(chainId, 16));
         if (single.method === 'eth_blockNumber') return '0x2';
         if (single.method === 'eth_gasPrice') return '0x3b9aca00';
         if (single.method === 'eth_maxPriorityFeePerGas') return '0x3b9aca00';

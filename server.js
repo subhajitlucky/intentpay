@@ -10,6 +10,11 @@ const { ethers } = require('ethers');
 const { v4: uuidv4 } = require('uuid');
 const { processCommand, provider } = require('./ai-agent');
 const walletManager = require('./wallet-manager');
+const {
+  assertNetworkAllowed,
+  describeNetworkPolicy,
+  NetworkPolicyError
+} = require('./network-policy');
 require('dotenv').config();
 
 // Initialize Express app
@@ -214,8 +219,27 @@ async function authenticateUser(req, res, next) {
   next();
 }
 
+// Fail closed before any operation that can create a custodial key or sign.
+// See network-policy.js: mainnet ECDSA custody is blocked by default.
+async function requireAllowedNetwork(req, res, next) {
+  try {
+    await assertNetworkAllowed(provider, { operation: `${req.method} ${req.originalUrl}` });
+    return next();
+  } catch (error) {
+    if (error instanceof NetworkPolicyError) {
+      console.error(`Refusing wallet operation: ${error.message}`);
+      return res.status(503).json({
+        success: false,
+        code: error.code,
+        message: error.message
+      });
+    }
+    return next(error);
+  }
+}
+
 // Signup endpoint
-app.post('/api/signup', authLimiter, async (req, res) => {
+app.post('/api/signup', authLimiter, requireAllowedNetwork, async (req, res) => {
   try {
     const { userId, password } = req.body;
     if (!userId || !password) {
@@ -323,7 +347,7 @@ app.get('/api/wallet/:userId', authenticateUser, async (req, res) => {
 });
 
 // Wallet details. Accounts are created through /api/signup only.
-app.post('/api/wallet/:userId', [authLimiter, authenticateUser], async (req, res) => {
+app.post('/api/wallet/:userId', [authLimiter, authenticateUser], requireAllowedNetwork, async (req, res) => {
   try {
     const userId = req.params.userId;
     if (!req.authUserId) {
@@ -353,7 +377,7 @@ app.post('/api/wallet/:userId', [authLimiter, authenticateUser], async (req, res
 });
 
 // Send ETH to a recipient
-app.post('/api/transaction/:userId', authenticateUser, async (req, res) => {
+app.post('/api/transaction/:userId', authenticateUser, requireAllowedNetwork, async (req, res) => {
   try {
     const userId = req.authUserId || req.params.userId;
     const { recipient, amount } = req.body;
@@ -532,9 +556,17 @@ app.post('/api/auth/refresh', authenticateUser, (req, res) => {
   res.json({ success: true, token, userId });
 });
 
-// Basic health check
+// Basic health check plus an explicit security posture. This must never claim
+// quantum safety while the signer is local secp256k1 ECDSA.
 app.get('/api/health', (req, res) => {
-  res.json({ success: true, status: 'IntentPay is active' });
+  res.json({
+    success: true,
+    status: 'IntentPay is active',
+    security: {
+      ...describeNetworkPolicy(),
+      custody: walletManager.describeCustody()
+    }
+  });
 });
 
 /**
@@ -627,10 +659,18 @@ app.get('/', (req, res) => {
 // Start the server
 loadAuthSessions();
 
-function startServer() {
+async function startServer() {
+  // Refuse to start on mainnet unless custody was explicitly, awkwardly opted in.
+  // This is a deliberate guardrail, not a claim that ECDSA is quantum-safe.
+  const decision = await assertNetworkAllowed(provider, { operation: 'server startup' });
+  if (decision.warning) {
+    console.warn(`SECURITY WARNING: ${decision.warning}`);
+  }
+
   return app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
     console.log(`RPC URL: ${(process.env.RPC_URL || '').substring(0, 20)}...`);
+    console.log(`Chain ID: ${decision.chainId.toString()} (quantum-safe signer: false)`);
     console.log(hasClientBuild
       ? `Serving the built client from frontend/dist on http://localhost:${PORT}`
       : `Visit http://localhost:${PORT} to view the API documentation (no client build found)`);
@@ -638,7 +678,10 @@ function startServer() {
 }
 
 if (require.main === module) {
-  startServer();
+  startServer().catch((error) => {
+    console.error(`FATAL: ${error.message}`);
+    process.exit(1);
+  });
 }
 
 module.exports = { app, startServer };

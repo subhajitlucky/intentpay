@@ -326,6 +326,33 @@ experiments, and the README already argues production needs HSM/KMS, MPC, or
 account abstraction. A public deployment should therefore use throwaway Sepolia
 keys, and the `.env` above should never contain a mainnet-funded key.
 
+### Quantum readiness and network policy
+
+IntentPay currently signs with secp256k1 ECDSA because Ethereum L1 verifies
+ECDSA, not ML-DSA. That signing path is **not post-quantum**. A future quantum
+adversary could derive a wallet key from its public key and sign transactions.
+
+The server therefore enforces a fail-closed network policy:
+
+- `ALLOWED_CHAIN_IDS` defaults to `11155111` (Sepolia). Add other testnets only
+  if you need them.
+- Ethereum mainnet (`1`) is refused for wallet creation and signing by default.
+  It can only be enabled by setting both
+  `ALLOW_MAINNET_ECDSA_CUSTODY=true` and
+  `MAINNET_ECDSA_ACK=I_ACCEPT_ECDSA_QUANTUM_RISK`. That opt-in is an explicit
+  risk acknowledgement, not a claim of safety.
+- The check runs at startup, before wallet creation/signup, and again immediately
+  before a transaction is broadcast. If the chain ID cannot be read, signing is
+  refused rather than assumed safe.
+- `GET /api/health` reports `security.quantumSafe: false`, the signer backend,
+  the allowed chain IDs, and whether mainnet is blocked.
+
+The full migration is architectural: move on-chain custody to a PQ-capable
+account abstraction or chain, use ML-DSA-65 for off-chain authorization, and use
+ML-KEM-768 for key transport. Until that exists, keep this deployment on Sepolia
+and treat the mainnet opt-in as a last-resort test switch, never as production
+guidance.
+
 ## Tradeoffs
 
 - Server-side wallet storage is useful for prototyping custodial flows, but production systems should use HSM, MPC, account abstraction, or non-custodial signing models.
