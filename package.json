@@ -20,6 +20,9 @@
     "helmet": "^8.1.0",
     "uuid": "^11.1.1"
   },
+  "overrides": {
+    "ws": "8.23.0"
+  },
   "devDependencies": {},
   "engines": {
     "node": ">=18.0.0"
